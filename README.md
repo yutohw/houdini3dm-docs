@@ -7,7 +7,7 @@ Python script.
 
 | | |
 | --- | --- |
-| Version | 1.1.0 |
+| Version | 1.2.0 |
 | Assets | `rhino_3dm_import`, `rhino_3dm_export` |
 | Houdini | 22.0, 21.0, 20.5 — Indie or Apprentice, Windows |
 | Rhino | 7 or later, for `HouRebuild.py` only |
@@ -41,6 +41,7 @@ do. The round trip is therefore two steps in each direction, not one.
   - [The report](#the-report)
 - [HouRebuild.py](#hourebuildpy)
 - [Attribute reference](#attribute-reference)
+- [Large scenes](#large-scenes)
 - [Troubleshooting](#troubleshooting)
 - [Licensing](#licensing)
 
@@ -64,7 +65,7 @@ Python 3.9 through 3.13; Houdini loads the copy matching its own interpreter.
 
 ### 1. Unzip
 
-Unzip to `C:\tools\Houdini3DM-1.1.0`. The package file already points there, so
+Unzip to `C:\tools\Houdini3DM-1.2.0`. The package file already points there, so
 nothing needs editing. Houdini reads this folder on every launch — do not leave
 it in Downloads.
 
@@ -96,7 +97,7 @@ into `packages`. Set `HOUDINI3DM` to the full path of the **inner**
 folders — with forward slashes:
 
 ```json
-{ "HOUDINI3DM": "D:/wherever/Houdini3DM-1.1.0/Houdini3DM" }
+{ "HOUDINI3DM": "D:/wherever/Houdini3DM-1.2.0/Houdini3DM" }
 ```
 
 ### Verifying
@@ -118,6 +119,8 @@ old one. After installing:
 
 Saved `.hip` files are unaffected. The asset definition version has not changed
 since 1.0.0, so existing nodes pick up new behaviour with no parameters to reset.
+1.2.0 adds one export parameter, **Simple Pieces as Mesh**; existing nodes get it
+at its default, off, and export as before.
 
 ---
 
@@ -131,7 +134,7 @@ In Rhino: **Tools › Options › Aliases**. Click **+** and fill in two fields:
 | Field | Value |
 | --- | --- |
 | Alias | `hou` |
-| Command Macro | `! _-RunPythonScript "C:\tools\Houdini3DM-1.1.0\rhino\HouRebuild.py"` |
+| Command Macro | `! _-RunPythonScript "C:\tools\Houdini3DM-1.2.0\rhino\HouRebuild.py"` |
 
 Typing `hou` now runs the rebuild on whatever is open.
 
@@ -164,7 +167,8 @@ Two steps, and the second is not optional.
 
 1. Export from Houdini with **Rhino 3DM Export**.
 2. Open the result in Rhino. Solids arrive as loose face outlines, not joined
-   polysurfaces. This is the expected halfway state.
+   polysurfaces, or as one mesh per simple piece when **Simple Pieces as Mesh**
+   is on. This is the expected halfway state.
 3. Run `HouRebuild.py`. It builds trimmed surfaces from the outlines, joins each
    piece into a polysurface, recreates block definitions and places instances.
 4. Read the report printed to the Rhino command line.
@@ -240,8 +244,9 @@ Moves the imported geometry so it is centred in X and Z and sits on the ground
 plane in Y. Useful for files modelled at a site coordinate far from the origin,
 where single-precision viewport maths breaks down.
 
-The offset is stored as a 16-float detail attribute named `xform` on outputs 1,
-3 and 4. The exporter can read it back to restore the original position.
+The offset is stored as a 16-float detail attribute named `xform` on all four
+outputs. The exporter can read it back to restore the original position. With
+this parameter off, no `xform` attribute is created.
 
 ### Options
 
@@ -356,15 +361,34 @@ Disabled when **Import Curves** is off.
 | Value | Meaning |
 | --- | --- |
 | Polygon | Sample the curve into a polyline |
-| NURBS | Rebuild as a Houdini NURBS curve where possible |
+| NURBS | Rebuild the curve exactly, with Rhino's own control points, weights and knot vector |
 
-NURBS output is verified before it is kept: the rebuilt curve is sampled at seven
-parameters and compared against the Rhino curve. If any sample is further apart
-than **Chord Tolerance**, the curve falls back to polyline sampling. Degree must
-be between 1 and 10.
+NURBS output is the Rhino curve itself: same degree, same control points and
+weights, same knots, including non-uniform and multiple knots and periodic
+curves. Each Rhino curve becomes one Houdini NURBS curve.
 
-Rational curves — circles, arcs, conics — are handled, including builds of
-rhino3dm that store control points in homogeneous coordinates.
+Every curve is verified before it is kept. It is evaluated at every knot span and
+compared against the Rhino curve; it is kept only if no sample is further apart
+than **Chord Tolerance**.
+
+A curve that cannot be rebuilt as NURBS is still brought in, and is never
+dropped:
+
+| Result | Group | When |
+| --- | --- | --- |
+| NURBS curve | `nurbs_curves` | Normal case |
+| Bezier curve, same shape | `bezier_curves` | Only if the NURBS route is unavailable on this Houdini build |
+| Polyline | `nurbs_fallback` | Degree above 10, a curve with a break in it, or any curve that fails verification |
+
+Closed curves arrive as open NURBS curves whose seam control points are shared,
+so moving a seam point keeps the curve closed.
+
+Rational curves — circles, arcs, conics — keep their weights in the `Pw` point
+attribute.
+
+**Chord Tolerance**, **Max Segment Length**, **Min Divisions per Span**, **Even
+Resample**, **Remove Inline Points** and **Unroll Closed Curves** apply to
+polylines only. NURBS curves are not resampled.
 
 #### Chord Tolerance
 
@@ -403,8 +427,8 @@ Maximum turn angle, in degrees, for a point to count as inline and be removed.
 
 #### Unroll Closed Curves
 
-Opens closed polyline curves by duplicating the first point at the end. Some
-downstream operations expect an explicit closing point.
+Opens closed polyline curves, adding a final vertex that shares the first
+point. Some downstream operations expect an explicit closing vertex.
 
 ## Attributes created by the importer
 
@@ -439,6 +463,7 @@ the Rhino object name when `objname` is empty.
 | `degree` | primitive | int | Degree of the source Rhino curve |
 | `instance_id` | primitive | int | Block instance index, `-1` outside blocks |
 | `Cd` | primitive | vector3 | Colour, only when **Colour** is not *None* |
+| `Pw` | point | float | Control point weight, on rational NURBS output |
 
 `curve_type` records what the curve was in Rhino even when it has been sampled to
 a polyline. The exporter's `kind` tagging uses its presence to recognise curves.
@@ -482,7 +507,7 @@ negative X scale. Shear cannot be expressed in `orient` and `scale`; use
 | Name | Outputs | Type | Description |
 | --- | --- | --- | --- |
 | `scale` | 1 | float | The **Scale** parameter value |
-| `xform` | 1, 3, 4 | float[16] | Offset applied by **Transform to Centroid** |
+| `xform` | 1, 2, 3, 4 | float[16] | Offset applied by **Transform to Centroid**. Absent when it is off |
 
 ## Groups created by the importer
 
@@ -490,7 +515,10 @@ negative X scale. Shear cannot be expressed in `orient` and `scale`; use
 | --- | --- | --- |
 | `layer_<name>` | primitive, point | One group per Rhino layer |
 | `block_<name>` | primitive, point | One group per block definition, on outputs 2 and 3 |
-| `poly_curves` | primitive | All curves sampled to polylines, excluding NURBS output |
+| `poly_curves` | primitive | All curves sampled to polylines |
+| `nurbs_curves` | primitive | Curves rebuilt as NURBS, when **Curve Output** is *NURBS* |
+| `bezier_curves` | primitive | Curves rebuilt as Bezier curves, see [Curve Output](#curve-output) |
+| `nurbs_fallback` | primitive | Curves that were asked for as NURBS but arrived as polylines |
 
 Group names are sanitised: any character outside `A-Z a-z 0-9 _` becomes `_`. A
 layer called `Level 01::Walls` produces `layer_Level_01__Walls`.
@@ -506,8 +534,9 @@ Writes `.3dm` from Houdini geometry. Writing happens when the **Export** button
 is pressed, not on cook. The node's own output is a preview of what will be
 written.
 
-Solids are written as loose face outlines. Run [`HouRebuild.py`](#hourebuildpy)
-in Rhino afterwards to turn them into joined polysurfaces.
+Solids are written as loose face outlines, or as one mesh per simple piece when
+**Simple Pieces as Mesh** is on. Run [`HouRebuild.py`](#hourebuildpy) in Rhino
+afterwards to turn them into joined polysurfaces.
 
 ## Inputs
 
@@ -541,7 +570,9 @@ from any incoming attribute:
 3. **Classify.** Each face is tested for planarity against **Planar Tolerance**.
    A piece is written as surfaces when every face is planar and the piece has no
    more than **Max Faces Per Surface Piece** faces. Otherwise the whole piece is
-   written as a single Rhino mesh.
+   written as a single Rhino mesh. With **Simple Pieces as Mesh** on, a surface
+   piece that passes its test is also written as one mesh, which `HouRebuild.py`
+   turns back into a polysurface.
 
 Any `piece_id` on incoming geometry is overwritten. To control what becomes one
 Rhino object, control what is connected — weld or split geometry upstream.
@@ -605,7 +636,9 @@ is to undo the importer's **Transform to Centroid** so exported geometry lands
 back at the original Rhino coordinates.
 
 Errors if the referenced node has no geometry, no `xform` detail attribute, or an
-`xform` that is not 16 floats.
+`xform` that is not 16 floats. The importer only writes `xform` when its
+**Transform to Centroid** is on; with it off there is nothing to undo, so leave
+**Translate** at *None*.
 
 #### Position Reference
 
@@ -683,6 +716,21 @@ objects. Lower the value to send more geometry down the mesh path.
 
 Divides all faces into triangles before export.
 
+#### Simple Pieces as Mesh
+
+Writes each simple solid piece as one mesh instead of one outline curve per face.
+A piece is simple when every face is planar, no face has holes, no two faces that
+share an edge meet within **Smooth Angle**, the piece is closed, and its colour,
+layer, name, material and block do not vary. HouRebuild turns each mesh back into
+a polysurface of planar faces, so the result in Rhino is the same.
+
+Pieces with curved faces, holes, smooth or coplanar joins, open edges, or faces
+that differ in colour, layer, name, material or block always use the outline
+path.
+
+Default: off, which writes every piece as outline curves, as in 1.1. Turn it on
+for faster export and rebuild of large scenes.
+
 #### Curved Surfaces
 
 Detects rows of coplanar facets that approximate a cylinder, cone or fillet, and
@@ -699,6 +747,10 @@ considered smooth and therefore part of a curved run rather than a real edge.
 Maximum deviation, in Houdini units, between a fitted arc and the facets it
 replaces. A run needs at least three facets to become an arc.
 
+Arcs with the same shape in Houdini are always written in the same form, so
+identical geometry rebuilds identically in Rhino. A half circle is a standard arc
+with 5 control points.
+
 ### Curves
 
 Disabled when **Export Curves** is off.
@@ -712,6 +764,12 @@ Disabled when **Export Curves** is off.
 
 *Smart* produces curves a Rhino user can work with. *Exact Polyline* produces
 exactly the points that were in Houdini.
+
+Houdini NURBS and Bezier curves are first tried as a direct Rhino NURBS curve
+from their control points. That is kept only when it matches the Houdini curve,
+which holds for open, non-rational curves with uniform knots. Anything else —
+including NURBS imported with non-uniform knots — is sampled and then written by
+the mode above.
 
 #### Fit Tolerance
 
@@ -800,7 +858,8 @@ Instance points are only read when the input carries a `block` attribute.
 ## User strings written to the `.3dm`
 
 These are how information survives in the file and how `HouRebuild.py` knows what
-to rebuild. They are visible in Rhino under **Properties › Details**.
+to rebuild. Object user strings are visible in Rhino under **Properties ›
+Details**; the document user string is read with `GetDocumentUserText`.
 
 | Key | On | Meaning |
 | --- | --- | --- |
@@ -813,6 +872,9 @@ to rebuild. They are visible in Rhino under **Properties › Details**.
 | `scale` | Instance points | Scale as `x,y,z` |
 | `curve_join` | Curve segments | Segments sharing a value are joined into one curve |
 | `color` | All, when colour is exported | `r,g,b` as 0–255 integers |
+| `piece_mesh` | Simple-piece meshes | `1` on a simple piece written as one mesh. HouRebuild rebuilds it as a polysurface |
+| `faces` | Simple-piece meshes | Number of faces the piece had in Houdini. HouRebuild compares it with the rebuilt face count |
+| `houdini3dm_version` | Document | Version of Houdini3DM that wrote the file, for example `1.2.0`. Written on simple-piece meshes instead when the bundled rhino3dm cannot write document strings |
 
 `color` is written in addition to the Rhino object colour. Reading an object's
 colour back in Rhino resolves through its layer, which cannot distinguish "no
@@ -850,6 +912,13 @@ fastest diagnosis available.
 `colour: 'Cd' on NOTHING - no colour exported` means the attribute named in
 **Colour Attribute** is not on the geometry in any class.
 
+Since 1.2.0 the report also shows:
+
+- `N simple pieces as mesh`: pieces written by **Simple Pieces as Mesh**. Shown
+  only when it is on.
+- `times:`: seconds spent in each stage. Use it to see where the time goes on a
+  large scene.
+
 ---
 
 # HouRebuild.py
@@ -881,6 +950,21 @@ In order:
 6. **Block instances.** Each point carrying `block_instance` is replaced by a
    placed block, using its `orient` and `scale` user strings. Duplicate
    placements of the same definition at the same transform are removed.
+
+HouRebuild builds and joins surfaces in memory, so large files rebuild in seconds
+rather than minutes. The whole rebuild is one undo step: one Ctrl+Z brings back
+the imported curves and meshes.
+
+Simple pieces written as meshes are rebuilt as polysurfaces of planar faces. The
+report counts how many came out closed and how many have a different face count
+from Houdini. A mesh that cannot be rebuilt is left as it is and counted as
+failed.
+
+If the file was written by a newer Houdini3DM than the script, HouRebuild warns
+once. Point your alias at the `HouRebuild.py` from the same package that exported
+the file.
+
+HouRebuild 1.2.0 also rebuilds files exported by 1.1.
 
 ## Colour
 
@@ -948,6 +1032,20 @@ from incoming geometry.
 
 ---
 
+# Large scenes
+
+Export and rebuild time grow with the number of pieces and faces.
+
+- Turn on **Simple Pieces as Mesh**.
+- Keep geometry near the origin. Houdini stores positions in 32-bit floats:
+  precise to about 0.00001 at 100 units from the origin, but only about 0.001 at
+  10,000 units. Far from the origin, arcs and planes are detected less reliably.
+  Model near the origin and move the result in Rhino.
+- Read the `times:` line in the export report, and the `Timing:` line in the
+  HouRebuild report, to see which stage takes longest.
+
+---
+
 # Troubleshooting
 
 **Tab search finds no Rhino 3DM nodes.**
@@ -964,6 +1062,24 @@ needs a `pythonX.Ylibs` folder matching it exactly and ships 3.9 through 3.13.
 **"Limited commercial (Indie) assets not allowed with commercial licenses".**
 This build is Indie only and cannot be loaded by a commercial Houdini licence.
 
+**Curves, points and meshes import, but Breps and extrusions are missing.**
+The importer reads the render meshes Rhino stores with each Brep; rhino3dm has no
+NURBS kernel to mesh them itself. Rhino stores render meshes only for objects it
+has meshed — shown in a shaded or rendered viewport — and drops them entirely on
+**Save Small**. In Rhino, switch a viewport to Shaded so every object is meshed,
+then save normally. The mesh density follows Rhino's **File › Properties › Mesh**
+settings.
+
+**Curve Output is NURBS, but some curves arrive as polylines.**
+Those curves are in the `nurbs_fallback` group. A curve of degree above 10, or one
+with a break in it, cannot be a single Houdini spline. See
+[Curve Output](#curve-output).
+
+**Export fails with "No detail attribute 'xform'".**
+**Translate** is set to *Using xform*, but the importer it points at has
+**Transform to Centroid** off, so there is no offset to undo. Set **Translate**
+to *None*, or turn **Transform to Centroid** on.
+
 **Export produced loose surfaces, not solids.**
 Expected. Run the rebuild — see [HouRebuild.py](#hourebuildpy).
 
@@ -973,8 +1089,9 @@ exported, either **Export Vertex Colours** is off or **Colour Attribute** names
 an attribute that is not on the geometry in any class.
 
 **Everything comes out black in Rhino.**
-Fixed in 1.1.0, and both halves had to change. Confirm the Rhino alias points at
-the 1.1.0 `HouRebuild.py`, not an older copy.
+The export node and `HouRebuild.py` must come from the same release. Confirm the
+Rhino alias points at the `HouRebuild.py` in the current install folder, not an
+older copy.
 
 **A piece came out as one mesh instead of surfaces.**
 Either a face failed the planarity test or the piece exceeds **Max Faces Per
@@ -993,6 +1110,22 @@ intended — it multiplies into `scale`. Sheared instances cannot be expressed i
 **`hou` does nothing in Rhino.**
 The path in the alias does not match the install folder. Correct it in Tools ›
 Options › Aliases, keeping the quotes.
+
+**Pieces stay as meshes after the rebuild.**
+The Rhino alias runs an older HouRebuild. Point it at the script from the current
+package, for example
+`! _-RunPythonScript "C:\tools\Houdini3DM-1.2.0\rhino\HouRebuild.py"`. If the
+script is current, the report counts those meshes as failed; locked or hidden
+objects are also skipped.
+
+**HouRebuild warns that the file is newer than the script.**
+Same cause and fix as above.
+
+**Some rebuilt pieces have a different face count from Houdini.**
+A Houdini face with more than three corners goes out as triangles, and HouRebuild
+merges them back into one face. Where Rhino cannot merge them cleanly, the piece
+keeps the extra faces; its shape is unchanged. If a piece also comes out open,
+export it with **Simple Pieces as Mesh** off and report it.
 
 ---
 
