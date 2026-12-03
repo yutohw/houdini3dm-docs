@@ -306,6 +306,25 @@ Brep face.
 
 Imports Rhino mesh objects.
 
+#### SubDs
+
+Imports Rhino SubD objects as polygons. Each SubD becomes one piece, with the
+same layer, name, colour and material attributes as a Brep, and is added to the
+group `subds`. SubDs inside blocks are imported with the block.
+
+Default: on.
+
+#### SubD Level
+
+How many times each SubD is subdivided before import. 0 brings in the control
+cage; higher levels approach the smooth shape Rhino displays. Each level
+multiplies the face count by about 4.
+
+Creases keep their shape at level 1 and above, but no crease attribute is
+created.
+
+Default: 2. Range: 0 to 4.
+
 #### Weld Faces
 
 Fuses coincident points, so a Brep arrives as one connected mesh rather than a
@@ -525,6 +544,16 @@ layer called `Level 01::Walls` produces `layer_Level_01__Walls`.
 
 `poly_curves` always exists, even when empty, so a downstream Resample never
 errors.
+
+## The import report
+
+Objects the importer cannot read, such as unsupported object types, are counted
+in the report with the reason, for example
+`2 SubDs skipped: could not subdivide` or `2 TextDots skipped: not supported`.
+The report appears on the import node: as a warning if any SubD was skipped,
+otherwise as a message. It is made only when **Import Solids & Meshes** is on.
+It does not count objects a parameter turned off, curves, points, or Breps and
+Extrusions with no render mesh.
 
 ---
 
@@ -1069,6 +1098,9 @@ has meshed — shown in a shaded or rendered viewport — and drops them entirel
 **Save Small**. In Rhino, switch a viewport to Shaded so every object is meshed,
 then save normally. The mesh density follows Rhino's **File › Properties › Mesh**
 settings.
+
+**A SubD is missing or reported as skipped.**
+In Rhino, select it and run `_Mesh`, save, and import again.
 
 **Curve Output is NURBS, but some curves arrive as polylines.**
 Those curves are in the `nurbs_fallback` group. A curve of degree above 10, or one
