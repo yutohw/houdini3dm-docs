@@ -7,7 +7,7 @@ Python script.
 
 | | |
 | --- | --- |
-| Version | 1.2.0 |
+| Version | 1.2.1 |
 | Assets | `rhino_3dm_import`, `rhino_3dm_export` |
 | Houdini | 22.0, 21.0, 20.5 — Indie or Apprentice, Windows |
 | Rhino | 7 or later, for `HouRebuild.py` only |
@@ -65,7 +65,7 @@ Python 3.9 through 3.13; Houdini loads the copy matching its own interpreter.
 
 ### 1. Unzip
 
-Unzip to `C:\tools\Houdini3DM-1.2.0`. The package file already points there, so
+Unzip to `C:\tools\Houdini3DM-1.2.1`. The package file already points there, so
 nothing needs editing. Houdini reads this folder on every launch — do not leave
 it in Downloads.
 
@@ -97,7 +97,7 @@ into `packages`. Set `HOUDINI3DM` to the full path of the **inner**
 folders — with forward slashes:
 
 ```json
-{ "HOUDINI3DM": "D:/wherever/Houdini3DM-1.2.0/Houdini3DM" }
+{ "HOUDINI3DM": "D:/wherever/Houdini3DM-1.2.1/Houdini3DM" }
 ```
 
 ### Verifying
@@ -134,7 +134,7 @@ In Rhino: **Tools › Options › Aliases**. Click **+** and fill in two fields:
 | Field | Value |
 | --- | --- |
 | Alias | `hou` |
-| Command Macro | `! _-RunPythonScript "C:\tools\Houdini3DM-1.2.0\rhino\HouRebuild.py"` |
+| Command Macro | `! _-RunPythonScript "C:\tools\Houdini3DM-1.2.1\rhino\HouRebuild.py"` |
 
 Typing `hou` now runs the rebuild on whatever is open.
 
@@ -1114,7 +1114,7 @@ Options › Aliases, keeping the quotes.
 **Pieces stay as meshes after the rebuild.**
 The Rhino alias runs an older HouRebuild. Point it at the script from the current
 package, for example
-`! _-RunPythonScript "C:\tools\Houdini3DM-1.2.0\rhino\HouRebuild.py"`. If the
+`! _-RunPythonScript "C:\tools\Houdini3DM-1.2.1\rhino\HouRebuild.py"`. If the
 script is current, the report counts those meshes as failed; locked or hidden
 objects are also skipped.
 
